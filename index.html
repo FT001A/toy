@@ -17,6 +17,8 @@ button{font:inherit;background:#222;color:#eee;border:1px solid #333;border-radi
 <p>强度 <b id="v">42</b></p>
 <input id="r" type="range" min="0" max="100" value="42" style="width:100%">
 <button id="s">发送</button>
+<button id="s2">发送 · 双通道</button>
+<button id="sw">发送 · 带回应</button>
 <button id="x">停止</button>
 <div id="log"></div>
 <script>
@@ -39,7 +41,7 @@ function describe(e) {
   return (e.name || "?") + " / " + (e.message || "?");
 }
 
-function frame(m, p) {
+function frame(m, p, sub) {
   const f = new Uint8Array(12);
   f[0] = 0x01;
   f[1] = 0x01;
@@ -50,7 +52,7 @@ function frame(m, p) {
   f[6] = 0x11;
   f[7] = p & 0xff;
   f[8] = 0x00;
-  f[9] = 0x00;
+  f[9] = (sub === undefined ? 0x00 : sub) & 0xff;
   f[10] = 0x11;
   f[11] = 0x01;
   return f;
@@ -60,24 +62,13 @@ $('c').onclick = async () => {
   L("click connect");
   if (!navigator.bluetooth) { L("no navigator.bluetooth"); return; }
   try {
-    L("try acceptAllDevices");
     dev = await navigator.bluetooth.requestDevice({
       acceptAllDevices: true,
       optionalServices: SVC
     });
   } catch (e1) {
     L("acceptAll failed: " + describe(e1));
-    try {
-      L("try name SOSEXY");
-      dev = await navigator.bluetooth.requestDevice({
-        filters: [{ name: "SOSEXY" }],
-        optionalServices: SVC
-      });
-    } catch (e2) {
-      L("name failed: " + describe(e2));
-      L("stop");
-      return;
-    }
+    return;
   }
   L("picked: " + (dev.name || "noname"));
   try {
@@ -96,6 +87,7 @@ $('c').onclick = async () => {
     }
     if (!chr) { L("no ee03 char"); return; }
     L("char: " + chr.uuid);
+    L("props: wr=" + (chr.properties.write ? 1 : 0) + " wrnr=" + (chr.properties.writeWithoutResponse ? 1 : 0));
     $('c').textContent = "on " + (dev.name || "");
     $('c').className = "on";
   } catch (e) {
@@ -115,18 +107,32 @@ for (let i = 0; i < mb.length; i++) {
   };
 }
 
-async function send(f, note) {
+function hex(f) {
+  return Array.from(f).map(x => x.toString(16).padStart(2, "0")).join(" ");
+}
+
+async function sendWith(f, note) {
   if (!chr) { L("not connected"); return; }
-  const hex = Array.from(f).map(x => x.toString(16).padStart(2, "0")).join(" ");
   try {
-    if (chr.properties.writeWithoutResponse) await chr.writeValueWithoutResponse(f);
-    else await chr.writeValueWithResponse(f);
-    L(note + " " + hex);
+    await chr.writeValueWithResponse(f);
+    L(note + " OK " + hex(f));
   } catch (e) {
-    L("write failed: " + describe(e) + " | " + hex);
+    L(note + " FAIL " + describe(e) + " | " + hex(f));
   }
 }
 
-$('s').onclick = () => { send(frame(motor, power), "send"); };
-$('x').onclick = () => { send(frame(motor, 0), "stop"); };
+async function sendWithout(f, note) {
+  if (!chr) { L("not connected"); return; }
+  try {
+    await chr.writeValueWithoutResponse(f);
+    L(note + " OK " + hex(f));
+  } catch (e) {
+    L(note + " FAIL " + describe(e) + " | " + hex(f));
+  }
+}
+
+$('s').onclick = () => { sendWithout(frame(motor, power), "send"); };
+$('s2').onclick = () => { sendWithout(frame(motor, power, motor), "send2"); };
+$('sw').onclick = () => { sendWith(frame(motor, power), "sendW"); };
+$('x').onclick = () => { sendWithout(frame(motor, 0), "stop"); };
 </script>
