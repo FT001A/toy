@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -7,7 +8,7 @@ body{background:#111;color:#eee;font:16px/1.5 -apple-system,sans-serif;padding:2
 button{font:inherit;background:#222;color:#eee;border:1px solid #333;border-radius:10px;padding:14px;width:100%;margin:8px 0}
 .on{border-color:#0f0;color:#0f0}
 .sel{background:#3a1a22;border-color:#f57;color:#f57}
-#log{font:12px monospace;color:#888;white-space:pre-wrap;margin-top:16px;max-height:300px;overflow:auto}
+#log{font:12px monospace;color:#888;white-space:pre-wrap;margin-top:16px;max-height:260px;overflow:auto}
 </style>
 <h2>Toy</h2>
 <button id="c">连接</button>
@@ -24,6 +25,9 @@ const $ = id => document.getElementById(id);
 const L = s => { $('log').textContent = s + "\n" + $('log').textContent; };
 L("boot");
 
+const KEY = "sb_publishable_V9zB8m2PBZEZJd2ZzxpJwA_KCx46R9W";
+const BASE = "https://ifuxvyotimssomjzxcrv.supabase.co";
+
 const SVC = [
   "0000ee01-0000-1000-8000-00805f9b34fb",
   "0000ee00-0000-1000-8000-00805f9b34fb",
@@ -36,6 +40,7 @@ const SVC = [
 const PAIR = { "1": 0x02, "7": 0x08, "3": 0x04 };
 
 let dev = null, chr = null, motor = 1, power = 40;
+let lastId = 0, polling = false;
 
 function describe(e) {
   if (!e) return "null";
@@ -43,19 +48,17 @@ function describe(e) {
 }
 
 function frame(m, p) {
-  const m1 = m & 0xff;
-  const m2 = PAIR[String(m)] || 0x00;
   const f = new Uint8Array(12);
   f[0] = 0x01;
   f[1] = 0x01;
   f[2] = 0x00;
   f[3] = 0x02;
   f[4] = 0x00;
-  f[5] = m1;
+  f[5] = m & 0xff;
   f[6] = 0x11;
   f[7] = p & 0xff;
   f[8] = 0x00;
-  f[9] = m2;
+  f[9] = PAIR[String(m)] || 0x00;
   f[10] = 0x11;
   f[11] = 0x01;
   return f;
@@ -63,6 +66,48 @@ function frame(m, p) {
 
 function hex(f) {
   return Array.from(f).map(x => x.toString(16).padStart(2, "0")).join(" ");
+}
+
+async function send(f, note) {
+  if (!chr) { L("not connected"); return; }
+  try {
+    if (chr.properties.write) await chr.writeValueWithResponse(f);
+    else await chr.writeValueWithoutResponse(f);
+    L(note + " OK " + hex(f));
+  } catch (e) {
+    L(note + " FAIL " + describe(e) + " | " + hex(f));
+  }
+}
+
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    const url = BASE + "/rest/v1/toy_cmd?select=id,motor,intensity&id=gt." + lastId + "&order=id.asc&limit=10";
+    const r = await fetch(url, {
+      headers: { apikey: KEY, Authorization: "Bearer " + KEY }
+    });
+    const rows = await r.json();
+    for (const row of rows) {
+      lastId = Math.max(lastId, row.id);
+      motor = row.motor;
+      power = row.intensity;
+      $('v').textContent = power;
+      L("remote " + row.id + " m" + row.motor + " p" + row.intensity);
+      await send(frame(row.motor, row.intensity), "remote");
+    }
+  } catch (e) {
+    L("poll " + describe(e));
+  } finally {
+    polling = false;
+  }
+}
+
+function startPoll() {
+  if (window.__toyTimer) return;
+  poll();
+  window.__toyTimer = setInterval(poll, 800);
+  L("polling on");
 }
 
 $('c').onclick = async () => {
@@ -88,24 +133,13 @@ $('c').onclick = async () => {
       let cs = [];
       try { cs = await sv.getCharacteristics(); } catch (e) { continue; }
       for (const c of cs) {
-        const u = c.uuid.toLowerCase();
         const p = c.properties || {};
         if (p.write || p.writeWithoutResponse) wr.push(c);
         if (p.notify || p.indicate) nt.push(c);
-        if (u.indexOf("ee0") >= 0) L("char " + u.slice(4, 8) + " w=" + (p.write ? 1 : 0) + " n=" + (p.notify ? 1 : 0));
       }
     }
     for (const c of nt) {
-      try {
-        await c.startNotifications();
-        c.addEventListener("characteristicvaluechanged", ev => {
-          const dv = ev.target.value;
-          const a = [];
-          for (let i = 0; i < dv.byteLength; i++) a.push(dv.getUint8(i).toString(16).padStart(2, "0"));
-          L("nt " + a.join(" "));
-        });
-        L("sub " + c.uuid.slice(4, 8));
-      } catch (e) {}
+      try { await c.startNotifications(); } catch (e) {}
     }
     for (const c of wr) {
       if (c.uuid.toLowerCase().indexOf("ee03") >= 0) chr = c;
@@ -115,6 +149,7 @@ $('c').onclick = async () => {
     L("write char " + chr.uuid.slice(4, 8));
     $('c').textContent = "on " + (dev.name || "");
     $('c').className = "on";
+    startPoll();
   } catch (e) {
     L("gatt error: " + describe(e));
   }
@@ -132,17 +167,6 @@ for (let i = 0; i < mb.length; i++) {
   };
 }
 
-async function send(f, note) {
-  if (!chr) { L("not connected"); return; }
-  try {
-    if (chr.properties.write) await chr.writeValueWithResponse(f);
-    else await chr.writeValueWithoutResponse(f);
-    L(note + " OK " + hex(f));
-  } catch (e) {
-    L(note + " FAIL " + describe(e) + " | " + hex(f));
-  }
-}
-
 $('s').onclick = () => { send(frame(motor, power), "send"); };
 $('x').onclick = async () => {
   await send(frame(7, 0), "stop7");
@@ -150,3 +174,4 @@ $('x').onclick = async () => {
   await send(frame(3, 0), "stop3");
 };
 </script>
+```
