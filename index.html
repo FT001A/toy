@@ -7,19 +7,17 @@ body{background:#111;color:#eee;font:16px/1.5 -apple-system,sans-serif;padding:2
 button{font:inherit;background:#222;color:#eee;border:1px solid #333;border-radius:10px;padding:14px;width:100%;margin:8px 0}
 .on{border-color:#0f0;color:#0f0}
 .sel{background:#3a1a22;border-color:#f57;color:#f57}
-#log{font:12px monospace;color:#888;white-space:pre-wrap;margin-top:16px}
+#log{font:12px monospace;color:#888;white-space:pre-wrap;margin-top:16px;max-height:300px;overflow:auto}
 </style>
 <h2>Toy</h2>
 <button id="c">连接</button>
-<button data-m="7">吸气</button>
-<button data-m="1" class="sel">震动</button>
-<button data-m="3">EMS</button>
-<p>强度 <b id="v">42</b></p>
-<input id="r" type="range" min="0" max="100" value="42" style="width:100%">
+<button data-m="1">震动</button>
+<button data-m="7">吮吸</button>
+<button data-m="3">电流</button>
+<p>强度 <b id="v">40</b></p>
+<input id="r" type="range" min="0" max="100" value="40" style="width:100%">
 <button id="s">发送</button>
-<button id="s2">发送 · 双通道</button>
-<button id="sw">发送 · 带回应</button>
-<button id="x">停止</button>
+<button id="x">全部停止</button>
 <div id="log"></div>
 <script>
 const $ = id => document.getElementById(id);
@@ -27,35 +25,44 @@ const L = s => { $('log').textContent = s + "\n" + $('log').textContent; };
 L("boot");
 
 const SVC = [
-  "0000ee00-0000-1000-8000-00805f9b34fb",
   "0000ee01-0000-1000-8000-00805f9b34fb",
+  "0000ee00-0000-1000-8000-00805f9b34fb",
   "0000ffe0-0000-1000-8000-00805f9b34fb",
   "0000fff0-0000-1000-8000-00805f9b34fb",
   "0000ff00-0000-1000-8000-00805f9b34fb",
   "0000180f-0000-1000-8000-00805f9b34fb"
 ];
-let dev = null, chr = null, motor = 1, power = 42;
+
+const PAIR = { "1": 0x02, "7": 0x08, "3": 0x04 };
+
+let dev = null, chr = null, motor = 1, power = 40;
 
 function describe(e) {
   if (!e) return "null";
   return (e.name || "?") + " / " + (e.message || "?");
 }
 
-function frame(m, p, sub) {
+function frame(m, p) {
+  const m1 = m & 0xff;
+  const m2 = PAIR[String(m)] || 0x00;
   const f = new Uint8Array(12);
   f[0] = 0x01;
   f[1] = 0x01;
   f[2] = 0x00;
   f[3] = 0x02;
   f[4] = 0x00;
-  f[5] = m & 0xff;
+  f[5] = m1;
   f[6] = 0x11;
   f[7] = p & 0xff;
   f[8] = 0x00;
-  f[9] = (sub === undefined ? 0x00 : sub) & 0xff;
+  f[9] = m2;
   f[10] = 0x11;
   f[11] = 0x01;
   return f;
+}
+
+function hex(f) {
+  return Array.from(f).map(x => x.toString(16).padStart(2, "0")).join(" ");
 }
 
 $('c').onclick = async () => {
@@ -76,18 +83,36 @@ $('c').onclick = async () => {
     const srv = await dev.gatt.connect();
     L("gatt connected");
     const svcs = await srv.getPrimaryServices();
-    L("services: " + svcs.length);
+    let wr = [], nt = [];
     for (const sv of svcs) {
       let cs = [];
       try { cs = await sv.getCharacteristics(); } catch (e) { continue; }
       for (const c of cs) {
-        if (c.uuid.toLowerCase().indexOf("ee03") >= 0) { chr = c; break; }
+        const u = c.uuid.toLowerCase();
+        const p = c.properties || {};
+        if (p.write || p.writeWithoutResponse) wr.push(c);
+        if (p.notify || p.indicate) nt.push(c);
+        if (u.indexOf("ee0") >= 0) L("char " + u.slice(4, 8) + " w=" + (p.write ? 1 : 0) + " n=" + (p.notify ? 1 : 0));
       }
-      if (chr) break;
     }
-    if (!chr) { L("no ee03 char"); return; }
-    L("char: " + chr.uuid);
-    L("props: wr=" + (chr.properties.write ? 1 : 0) + " wrnr=" + (chr.properties.writeWithoutResponse ? 1 : 0));
+    for (const c of nt) {
+      try {
+        await c.startNotifications();
+        c.addEventListener("characteristicvaluechanged", ev => {
+          const dv = ev.target.value;
+          const a = [];
+          for (let i = 0; i < dv.byteLength; i++) a.push(dv.getUint8(i).toString(16).padStart(2, "0"));
+          L("nt " + a.join(" "));
+        });
+        L("sub " + c.uuid.slice(4, 8));
+      } catch (e) {}
+    }
+    for (const c of wr) {
+      if (c.uuid.toLowerCase().indexOf("ee03") >= 0) chr = c;
+    }
+    if (!chr) chr = wr[0];
+    if (!chr) { L("no writable char"); return; }
+    L("write char " + chr.uuid.slice(4, 8));
     $('c').textContent = "on " + (dev.name || "");
     $('c').className = "on";
   } catch (e) {
@@ -107,32 +132,21 @@ for (let i = 0; i < mb.length; i++) {
   };
 }
 
-function hex(f) {
-  return Array.from(f).map(x => x.toString(16).padStart(2, "0")).join(" ");
-}
-
-async function sendWith(f, note) {
+async function send(f, note) {
   if (!chr) { L("not connected"); return; }
   try {
-    await chr.writeValueWithResponse(f);
+    if (chr.properties.write) await chr.writeValueWithResponse(f);
+    else await chr.writeValueWithoutResponse(f);
     L(note + " OK " + hex(f));
   } catch (e) {
     L(note + " FAIL " + describe(e) + " | " + hex(f));
   }
 }
 
-async function sendWithout(f, note) {
-  if (!chr) { L("not connected"); return; }
-  try {
-    await chr.writeValueWithoutResponse(f);
-    L(note + " OK " + hex(f));
-  } catch (e) {
-    L(note + " FAIL " + describe(e) + " | " + hex(f));
-  }
-}
-
-$('s').onclick = () => { sendWithout(frame(motor, power), "send"); };
-$('s2').onclick = () => { sendWithout(frame(motor, power, motor), "send2"); };
-$('sw').onclick = () => { sendWith(frame(motor, power), "sendW"); };
-$('x').onclick = () => { sendWithout(frame(motor, 0), "stop"); };
+$('s').onclick = () => { send(frame(motor, power), "send"); };
+$('x').onclick = async () => {
+  await send(frame(7, 0), "stop7");
+  await send(frame(1, 0), "stop1");
+  await send(frame(3, 0), "stop3");
+};
 </script>
