@@ -60,7 +60,7 @@ $('c').onclick = async () => {
 
 $('r').oninput = () => { power = +$('r').value; $('v').textContent = power; };
 
-document.querySelectorAll("[data-m]").forEach(b => b.onclick = () => {文档.querySelectorAll("[data-m]").forEach(b => b.onclick = () => {
+document.querySelectorAll("[data-m]").forEach(b => b.onclick = () => {
   document.querySelectorAll("[data-m]").forEach(x => x.className = "");
   b.className = "sel";
   motor = +b.dataset.m;
@@ -80,4 +80,4 @@ async function send(f, note) {
 
 $('s').onclick = () => { const f = new Uint8Array(12); f[5] = motor; f[7] = power; send(f, "发"); };
 $('x').onclick = () => { const f = new Uint8Array(12); f[5] = motor; f[7] = 0; send(f, "停"); };
-                                              </script>
+</script>
