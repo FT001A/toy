@@ -14,41 +14,70 @@ button{font:inherit;background:#222;color:#eee;border:1px solid #333;border-radi
 <button data-m="7">吸气</button>
 <button data-m="1" class="sel">震动</button>
 <button data-m="3">EMS</button>
-<p>强度 <b id="v">40</b></p><p>强度 <b id="v">40</p>
+<p>强度 <b id="v">40</b></p>
 <input id="r" type="range" min="0" max="100" value="40" style="width:100%">
 <button id="s">发送</button>
 <button id="x">停止</button>
 <div id="log"></div>
 <script>
-let d,t,m=1,i=40;
-const L=s=>log.textContent=s+"\n"+log.textContent;
-c.onclick=async()=>{
- if(!navigator.bluetooth)return L("没有蓝牙");
- d=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[0xee00,0xee01,0xffe0,0xfff0,0x180f]});
- L("已选 "+(d.name||"?"));
- d.addEventListener("gattserverdisconnected",()=>{t=null;L("断开")});
- const s=await d.gatt.connect();
- for(const sv of await s.getPrimaryServices()){
-  let ch;try{ch=await sv.getCharacteristics()}catch(e){continue}
-  for(const cc of ch)if(cc.uuid.includes("ee03")){t=cc;break}
-  if(t)break;
- }
- if(!t)return L("没找到 ee03");
- c.textContent="已连 "+(d.name||"");c.className="on";L("连上");
+const $ = id => document.getElementById(id);
+const L = s => { $('log').textContent = s + "\n" + $('log').textContent; };
+L("脚本已启动");
+
+let dev = null, chr = null, motor = 1, power = 40;
+
+$('c').onclick = async () => {
+  L("点击连接…");
+  if (!navigator.bluetooth) { L("没有 navigator.bluetooth"); return; }
+  L("有 navigator.bluetooth");
+  try {
+    dev = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: true,
+      optionalServices: [0xee00, 0xee01, 0xffe0, 0xfff0, 0xff00, 0x180f]
+    });
+    L("已选 " + (dev.name || "无名"));
+    dev.addEventListener("gattserverdisconnected", () => { chr = null; L("断开"); });
+    const srv = await dev.gatt.connect();
+    L("GATT 连上");
+    const svcs = await srv.getPrimaryServices();
+    L("服务数 " + svcs.length);
+    for (const sv of svcs) {
+      let cs = [];
+      try { cs = await sv.getCharacteristics(); } catch (e) { continue; }
+      for (const c of cs) {
+        if (c.uuid.toLowerCase().includes("ee03")) { chr = c; break; }
+      }
+      if (chr) break;
+    }
+    if (!chr) { L("没有 ee03"); return; }
+    L("找到 " + chr.uuid);
+    $('c').textContent = "已连 " + (dev.name || "");
+    $('c').className = "on";
+  } catch (e) {
+    L("错误 " + e.name + " " + e.message);
+  }
 };
-r.oninput=()=>{i=+r.value;v.textContent=i};
-document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{
- document.querySelectorAll("[data-m]").forEach(x=>x.className="");
- b.className="sel";m=+b.dataset.m;
+
+$('r').oninput = () => { power = +$('r').value; $('v').textContent = power; };
+
+document.querySelectorAll("[data-m]").forEach(b => b.onclick = () => {文档.querySelectorAll("[data-m]").forEach(b => b.onclick = () => {
+  document.querySelectorAll("[data-m]").forEach(x => x.className = "");
+  b.className = "sel";
+  motor = +b.dataset.m;
+  L("马达 " + motor);
 });
-async function w(f,n){
- if(!t)return L("没连");如果(!t)返回 L("未连接");
- try{尝试{
-  if(t.properties.writeWithoutResponse)await t.writeValueWithoutResponse(f);如果(t.properties.writeWithoutResponse)await t.writeValueWithoutResponse(f);
-  else await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);
-  L(n+" "+[...f].map(x=>x.toString(16).padStart(2,"0")).join(" "));
- }catch(e){L("失败 "+e.message)}}捕获(e){L("失败 "+e.message)}
+
+async function send(f, note) {
+  if (!chr) { L("还没连上"); return; }
+  try {
+    if (chr.properties.writeWithoutResponse) await chr.writeValueWithoutResponse(f);
+    else await chr.writeValueWithResponse(f);
+    L(note + " " + Array.from(f).map(x => x.toString(16).padStart(2, "0")).join(" "));
+  } catch (e) {
+    L("写入失败 " + e.name + " " + e.message);
+  }
 }
-s.onclick=()=>{const f=new Uint8Array(12);f[5]=m;f[7]=i;w(f,"发")};
-x.onclick=()=>{const f=new Uint8Array(12);f[5]=m;f[7]=0;w(f,"停")};
-</script>
+
+$('s').onclick = () => { const f = new Uint8Array(12); f[5] = motor; f[7] = power; send(f, "发"); };
+$('x').onclick = () => { const f = new Uint8Array(12); f[5] = motor; f[7] = 0; send(f, "停"); };
+                                              </script></脚本>
