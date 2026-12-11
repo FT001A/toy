@@ -24,7 +24,14 @@ const $ = id => document.getElementById(id);
 const L = s => { $('log').textContent = s + "\n" + $('log').textContent; };
 L("boot");
 
-const SVC = [0xee00, 0xee01, 0xffe0, 0xfff0, 0xff00, 0x180f];
+const SVC = [
+  "0000ee00-0000-1000-8000-00805f9b34fb",
+  "0000ee01-0000-1000-8000-00805f9b34fb",
+  "0000ffe0-0000-1000-8000-00805f9b34fb",
+  "0000fff0-0000-1000-8000-00805f9b34fb",
+  "0000ff00-0000-1000-8000-00805f9b34fb",
+  "0000180f-0000-1000-8000-00805f9b34fb"
+];
 let dev = null, chr = null, motor = 1, power = 40;
 
 function describe(e) {
@@ -36,21 +43,21 @@ $('c').onclick = async () => {
   L("click connect");
   if (!navigator.bluetooth) { L("no navigator.bluetooth"); return; }
   try {
-    L("try filters namePrefix SOSEXY");
+    L("try acceptAllDevices");
     dev = await navigator.bluetooth.requestDevice({
-      filters: [{ namePrefix: "SOSEXY" }],
+      acceptAllDevices: true,
       optionalServices: SVC
     });
   } catch (e1) {
-    L("filters failed: " + describe(e1));
+    L("acceptAll failed: " + describe(e1));
     try {
-      L("try acceptAllDevices");
+      L("try name SOSEXY");
       dev = await navigator.bluetooth.requestDevice({
-        acceptAllDevices: true,
+        filters: [{ name: "SOSEXY" }],
         optionalServices: SVC
       });
     } catch (e2) {
-      L("acceptAll failed: " + describe(e2));
+      L("name failed: " + describe(e2));
       L("stop");
       return;
     }
