@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>玩具</title>
+<style>
+body{background:#111;color:#eee;font:16px/1.5 -apple-system,sans-serif;padding:20px;margin:0}
+button{font:inherit;background:#222;color:#eee;border:1px solid #333;border-radius:10px;padding:14px;width:100%;margin:8px 0}
+.on{border-color:#0f0;color:#0f0}
+.sel{background:#3a1a22;border-color:#f57;color:#f57}
+#log{font:12px monospace;color:#888;white-space:pre-wrap;margin-top:16px}
+</style>
+<h2>玩具控制</h2>
+<button id="c">连接</button>
+<button data-m="7">吸气</button>
+<button data-m="1" class="sel">震动</button>
+<button data-m="3">EMS</button>
+<p>强度 <b id="v">40</b></p><p>强度 <b id="v">40</p>
+<input id="r" type="range" min="0" max="100" value="40" style="width:100%">
+<button id="s">发送</button>
+<button id="x">停止</button>
+<div id="log"></div>
+<script>
+let d,t,m=1,i=40;
+const L=s=>log.textContent=s+"\n"+log.textContent;
+c.onclick=async()=>{
+ if(!navigator.bluetooth)return L("没有蓝牙");
+ d=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[0xee00,0xee01,0xffe0,0xfff0,0x180f]});
+ L("已选 "+(d.name||"?"));
+ d.addEventListener("gattserverdisconnected",()=>{t=null;L("断开")});
+ const s=await d.gatt.connect();
+ for(const sv of await s.getPrimaryServices()){
+  let ch;try{ch=await sv.getCharacteristics()}catch(e){continue}
+  for(const cc of ch)if(cc.uuid.includes("ee03")){t=cc;break}
+  if(t)break;
+ }
+ if(!t)return L("没找到 ee03");
+ c.textContent="已连 "+(d.name||"");c.className="on";L("连上");
+};
+r.oninput=()=>{i=+r.value;v.textContent=i};
+document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{
+ document.querySelectorAll("[data-m]").forEach(x=>x.className="");
+ b.className="sel";m=+b.dataset.m;
+});
+async function w(f,n){
+ if(!t)return L("没连");如果(!t)返回 L("未连接");
+ try{尝试{
+  if(t.properties.writeWithoutResponse)await t.writeValueWithoutResponse(f);如果(t.properties.writeWithoutResponse)await t.writeValueWithoutResponse(f);
+  else await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);否则 await t.writeValueWithResponse(f);
+  L(n+" "+[...f].map(x=>x.toString(16).padStart(2,"0")).join(" "));
+ }catch(e){L("失败 "+e.message)}}捕获(e){L("失败 "+e.message)}
+}
+s.onclick=()=>{const f=new Uint8Array(12);f[5]=m;f[7]=i;w(f,"发")};
+x.onclick=()=>{const f=new Uint8Array(12);f[5]=m;f[7]=0;w(f,"停")};
+</script>
